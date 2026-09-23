@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "canva-mcp": {
+      "command": "python",
+      "args": [
+        "c:/Antigravity/Conteúdos Instagram Médico/src/mcp/canva_mcp_server.py"
+      ],
+      "env": {
+        "PYTHONIOENCODING": "utf-8"
+      }
+    }
+  }
+}
