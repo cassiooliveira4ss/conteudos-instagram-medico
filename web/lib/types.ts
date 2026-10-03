@@ -13,6 +13,11 @@ export type VisualImageType =
   | 'figura_cientifica'    // Figura científica 3D diagnóstica / translúcida luminosa
   | 'esboco_minimalista';  // Esboço conceitual em linha contínua minimalista
 
+export type VisualPlacementType =
+  | 'center_hero'        // Desenho central em destaque com respiro generoso
+  | 'card_floating'      // Desenho contido em card clínico estilizado
+  | 'background_subtle'; // Traço sutil integrado no fundo com alto contraste
+
 export interface SlideItem {
   id: string;
   numero: number;
@@ -25,6 +30,8 @@ export interface SlideItem {
   imagem_url?: string;
   imagem_prompt?: string;
   estilo_visual_imagem?: VisualImageType;
+  imagem_posicao?: VisualPlacementType;
+  ilustracao_vetorial?: string;
 
   // Parâmetros de Design Editorial (Inspirados nas Referências do Usuário)
   estilo_design?: DesignStyleType;

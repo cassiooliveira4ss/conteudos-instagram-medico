@@ -8,22 +8,44 @@ export async function callGemini(prompt: string, customApiKey?: string): Promise
   }
 
   const ai = new GoogleGenAI({ apiKey });
-  const candidateModels = ['gemini-3.6-flash', 'gemini-3.1-pro-preview', 'gemma-4-26b-a4b-it'];
+  const candidateModels = [
+    'gemini-3.8-flash',
+    'gemini-3.5-flash-lite',
+    'gemini-3-flash-preview',
+    'gemini-3.6-flash',
+    'gemini-flash-lite-latest',
+    'gemini-3.5-flash',
+    'gemini-3.7-flash',
+    'gemma-4-26b-a4b-it',
+  ];
 
   let lastError: unknown = null;
   for (const model of candidateModels) {
-    try {
-      const response = await ai.models.generateContent({
-        model,
-        contents: prompt,
-      });
+    // Tenta até 2 vezes por modelo em caso de 503/500 transitório
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      try {
+        const response = await ai.models.generateContent({
+          model,
+          contents: prompt,
+        });
 
-      if (response && response.text) {
-        return response.text;
+        if (response && response.text) {
+          return response.text;
+        }
+      } catch (err: any) {
+        lastError = err;
+        const msg = String(err?.message || err);
+        // Se for erro de cota excedida (429), pula imediatamente para o próximo modelo sem retry
+        if (msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED')) {
+          console.warn(`Modelo ${model} sem cota (429). Tentando próximo modelo...`);
+          break;
+        }
+        console.warn(`Tentativa ${attempt} com modelo ${model} falhou:`, msg.substring(0, 120));
+        // Pequena pausa antes da 2ª tentativa se for erro de demanda/servidor
+        if (attempt === 1) {
+          await new Promise((r) => setTimeout(r, 600));
+        }
       }
-    } catch (err) {
-      lastError = err;
-      console.warn(`Tentativa com modelo ${model} falhou:`, err);
     }
   }
 
@@ -49,7 +71,7 @@ export async function callGeminiMultimodal(
   }
 
   const ai = new GoogleGenAI({ apiKey });
-  const candidateModels = ['gemini-3.6-flash', 'gemini-3.1-pro-preview'];
+  const candidateModels = ['gemini-3.5-flash-lite', 'gemini-3-flash-preview', 'gemini-3.6-flash'];
 
   const parts: any[] = [{ text: prompt }];
   for (const img of images) {

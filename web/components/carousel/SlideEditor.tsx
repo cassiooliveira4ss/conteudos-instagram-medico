@@ -1,7 +1,9 @@
 'use client';
 
-import React, { useState } from 'react';
-import { DesignStyleType, SlideItem, SlideType, VisualImageType } from '@/lib/types';
+import React, { useState, useRef } from 'react';
+import { DesignStyleType, SlideItem, SlideType, VisualImageType, VisualPlacementType } from '@/lib/types';
+import { ANATOMICAL_VECTORS_CATALOG } from './AnatomicalIllustrations';
+import { compressImageFile } from '@/lib/idb';
 import {
   Plus,
   Trash2,
@@ -27,6 +29,9 @@ import {
   PenTool,
   Palette,
   Wand2,
+  Heart,
+  Activity,
+  Upload,
 } from 'lucide-react';
 
 interface SlideEditorProps {
@@ -176,6 +181,32 @@ const VISUAL_IMAGE_STYLES: {
   },
 ];
 
+const VISUAL_PLACEMENT_OPTIONS: {
+  id: VisualPlacementType;
+  nome: string;
+  badge: string;
+  desc: string;
+}[] = [
+  {
+    id: 'center_hero',
+    nome: 'Centro em Destaque',
+    badge: 'Hero Principal',
+    desc: 'Posiciona o desenho no centro do slide com respiro generoso e moldura sutil.',
+  },
+  {
+    id: 'card_floating',
+    nome: 'Card Clínico Flutuante',
+    badge: 'Card Box',
+    desc: 'Emoldura a arte em um card técnico com borda e legenda diagnóstica.',
+  },
+  {
+    id: 'background_subtle',
+    nome: 'Marca d\'água / Fundo',
+    badge: 'Fundo Sutil',
+    desc: 'Aplica como marca d\'água suave ou foto de fundo com contraste impecável.',
+  },
+];
+
 export default function SlideEditor({
   slides,
   currentIndex,
@@ -185,15 +216,73 @@ export default function SlideEditor({
   onDeleteSlide,
   tema,
 }: SlideEditorProps) {
-  const currentSlide = slides[currentIndex] || slides[0];
+  const fallbackSlide: SlideItem = {
+    id: 'slide_fallback',
+    numero: 1,
+    tipo: 'Capa',
+    titulo: tema || 'Título do Slide',
+    subtitulo: 'Subtítulo do carrossel',
+    texto: '',
+    pontos: [],
+    dica_visual: '',
+  };
+  const currentSlide = slides[currentIndex] || slides[0] || fallbackSlide;
   const [generatingImg, setGeneratingImg] = useState(false);
   const [suggestingPrompt, setSuggestingPrompt] = useState(false);
+
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleFieldChange = (field: keyof SlideItem, value: unknown) => {
     onChangeSlide(currentIndex, {
       ...currentSlide,
       [field]: value,
     });
+  };
+
+  const handleMultipleFieldsChange = (updates: Partial<SlideItem>) => {
+    onChangeSlide(currentIndex, {
+      ...currentSlide,
+      ...updates,
+    });
+  };
+
+  const handleRemoveVisual = () => {
+    onChangeSlide(currentIndex, {
+      ...currentSlide,
+      imagem_url: '',
+      ilustracao_vetorial: undefined,
+    });
+  };
+
+  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    try {
+      let base64: string;
+      try {
+        base64 = await compressImageFile(file, 1080, 1350, 0.82);
+      } catch {
+        base64 = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result as string);
+          reader.onerror = reject;
+          reader.readAsDataURL(file);
+        });
+      }
+
+      handleMultipleFieldsChange({
+        imagem_url: base64,
+        ilustracao_vetorial: undefined,
+        estilo_visual_imagem: 'foto_editorial',
+        imagem_posicao: currentSlide.imagem_posicao || 'center_hero',
+      });
+    } catch (err) {
+      console.error('Erro ao carregar imagem:', err);
+      alert('Erro ao carregar imagem selecionada.');
+    } finally {
+      if (e.target) e.target.value = '';
+    }
   };
 
   const handleAddPoint = () => {
@@ -241,7 +330,7 @@ export default function SlideEditor({
   };
 
   const handleGenerateImage = async () => {
-    const estiloEscolhido = currentSlide.estilo_visual_imagem || 'foto_editorial';
+    const estiloEscolhido = currentSlide.estilo_visual_imagem || 'desenho_anatomico';
     setGeneratingImg(true);
     try {
       const res = await fetch('/api/generate-image', {
@@ -262,11 +351,22 @@ export default function SlideEditor({
         onChangeSlide(currentIndex, {
           ...currentSlide,
           imagem_url: data.imageUrl,
-          imagem_prompt: data.promptUsado || currentSlide.imagem_prompt,
+          ilustracao_vetorial: undefined,
+          imagem_prompt: currentSlide.imagem_prompt || data.promptUsado,
           estilo_visual_imagem: estiloEscolhido,
+          imagem_posicao: currentSlide.imagem_posicao || (estiloEscolhido === 'foto_editorial' ? 'background_subtle' : 'center_hero'),
+        });
+      } else if (data.success && data.vectorId) {
+        onChangeSlide(currentIndex, {
+          ...currentSlide,
+          imagem_url: '',
+          ilustracao_vetorial: data.vectorId,
+          imagem_prompt: currentSlide.imagem_prompt || data.promptUsado,
+          estilo_visual_imagem: estiloEscolhido,
+          imagem_posicao: currentSlide.imagem_posicao || 'center_hero',
         });
       } else {
-        alert(data.error || 'Erro ao gerar ilustração visual.');
+        alert(data.error || 'Erro ao gerar ilustração visual. Tente novamente em alguns segundos.');
       }
     } catch (e) {
       console.error(e);
@@ -275,6 +375,25 @@ export default function SlideEditor({
       setGeneratingImg(false);
     }
   };
+
+  if (!slides || slides.length === 0) {
+    return (
+      <div className="p-8 text-center space-y-4 rounded-3xl bg-slate-50 border border-slate-200">
+        <Sparkles className="w-8 h-8 text-[#0284C7] mx-auto animate-pulse" />
+        <div>
+          <h3 className="text-sm font-bold text-slate-800">Carrossel sem slides definidos</h3>
+          <p className="text-xs text-slate-500 mt-1">Clique abaixo para criar o slide inicial deste post ou use a IA para gerar o roteiro completo.</p>
+        </div>
+        <button
+          type="button"
+          onClick={onAddSlide}
+          className="px-4 py-2 bg-[#0284C7] text-white text-xs font-bold rounded-xl shadow-xs hover:bg-[#0369A1] transition-all"
+        >
+          + Adicionar Slide Inicial
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -617,45 +736,62 @@ export default function SlideEditor({
           </div>
         )}
 
-        {/* 🎨 SEÇÃO DE CRIAÇÃO VISUAL COM IA (FOTOS, FIGURAS & DESENHOS MÉDICOS) */}
-        <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-sky-50 via-indigo-50/40 to-slate-50 border border-sky-200 space-y-4 shadow-2xs">
+        {/* 🎨 SEÇÃO DE CRIAÇÃO VISUAL MÉDICA (DESENHOS ANATÔMICOS & IA) */}
+        <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-sky-50 via-indigo-50/40 to-slate-50 border border-sky-200 space-y-5 shadow-2xs">
           <div className="flex items-center justify-between">
             <div>
               <label className="text-xs font-bold text-slate-900 flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-[#0284C7]" />
-                Criação Visual com IA (Fotos, Figuras & Desenhos)
+                <Heart className="w-4 h-4 text-rose-500 fill-rose-500/20" />
+                Criação Visual & Desenhos Anatômicos
               </label>
               <p className="text-[11px] text-slate-600 mt-0.5">
-                Identifica o tema do post e gera o recurso visual no estilo desejado (1080x1350 px).
+                Ilustrações de alta nobreza em traço fino e diagramas clínicos (fiel à anatomia e tema do post).
               </p>
             </div>
-            {currentSlide.imagem_url && (
+            {(Boolean(currentSlide.imagem_url) || Boolean(currentSlide.ilustracao_vetorial)) && (
               <button
                 type="button"
-                onClick={() => handleFieldChange('imagem_url', '')}
-                className="text-[11px] text-rose-600 hover:underline font-bold flex items-center gap-1 shrink-0"
+                onClick={handleRemoveVisual}
+                className="text-[11px] text-rose-600 hover:text-white hover:bg-rose-600 px-2.5 py-1 rounded-lg border border-rose-200 hover:border-rose-600 font-bold flex items-center gap-1 shrink-0 transition-all cursor-pointer shadow-2xs"
+                title="Remover arte ou imagem deste slide"
               >
                 <X className="w-3.5 h-3.5" />
-                Remover Visual
+                <span>Remover Arte</span>
               </button>
             )}
           </div>
 
-          {/* Seletor de Estilo Visual (Fotos, Ilustrações, 3D, Esboço) */}
-          <div className="space-y-1.5">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
-              Escolha o Tipo de Arte Visual:
-            </span>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              {VISUAL_IMAGE_STYLES.map((style) => {
-                const IconComp = style.icon;
-                const isSelected =
-                  (currentSlide.estilo_visual_imagem || 'foto_editorial') === style.id;
+          {/* 1. GALERIA ANATÔMICA PRONTA (1-CLIQUE) - Conforme solicitado: normalmente vai ser anatomia */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
+                <Sparkles className="w-3.5 h-3.5 text-[#0284C7]" />
+                Desenhos Anatômicos Nobres (1-Clique):
+              </span>
+              <span className="text-[10px] text-slate-500 font-medium">
+                Traço fino vetorizado • Responde às cores do médico
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              {ANATOMICAL_VECTORS_CATALOG.map((vector) => {
+                const isSelected = currentSlide.ilustracao_vetorial === vector.id;
                 return (
                   <button
-                    key={style.id}
+                    key={vector.id}
                     type="button"
-                    onClick={() => handleFieldChange('estilo_visual_imagem', style.id)}
+                    onClick={() => {
+                      if (isSelected) {
+                        handleFieldChange('ilustracao_vetorial', undefined);
+                      } else {
+                        handleMultipleFieldsChange({
+                          ilustracao_vetorial: vector.id,
+                          estilo_visual_imagem: 'desenho_anatomico',
+                          imagem_posicao: currentSlide.imagem_posicao || 'center_hero',
+                          imagem_url: '', // Limpa imagem IA para priorizar vetor
+                        });
+                      }
+                    }}
                     className={`flex flex-col items-start text-left p-2.5 rounded-xl border transition-all ${
                       isSelected
                         ? 'border-[#0284C7] bg-white ring-2 ring-[#0284C7]/20 shadow-xs'
@@ -663,11 +799,105 @@ export default function SlideEditor({
                     }`}
                   >
                     <div className="flex items-center justify-between w-full mb-1">
-                      <IconComp
-                        className={`w-4 h-4 ${isSelected ? 'text-[#0284C7]' : 'text-slate-500'}`}
-                      />
+                      <Activity className={`w-3.5 h-3.5 ${isSelected ? 'text-[#0284C7]' : 'text-slate-500'}`} />
                       <span
                         className={`text-[9px] font-bold px-1.5 py-0.5 rounded-md ${
+                          isSelected
+                            ? 'bg-sky-100 text-[#0284C7]'
+                            : 'bg-slate-100 text-slate-500'
+                        }`}
+                      >
+                        {vector.categoria}
+                      </span>
+                    </div>
+                    <span className="text-xs font-bold text-slate-800 leading-tight">
+                      {vector.nome}
+                    </span>
+                    <span className="text-[10px] text-slate-500 line-clamp-2 mt-0.5">
+                      {vector.desc}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 2. SELETOR DE POSICIONAMENTO DA ARTE NO SLIDE */}
+          <div className="space-y-1.5 pt-1">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-700">
+              Posicionamento do Desenho / Arte no Slide:
+            </span>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              {VISUAL_PLACEMENT_OPTIONS.map((pos) => {
+                const currentPos = currentSlide.imagem_posicao || (
+                  currentSlide.ilustracao_vetorial
+                    ? 'center_hero'
+                    : currentSlide.estilo_visual_imagem === 'foto_editorial'
+                    ? 'background_subtle'
+                    : 'center_hero'
+                );
+                const isSelected = currentPos === pos.id;
+                return (
+                  <button
+                    key={pos.id}
+                    type="button"
+                    onClick={() => handleFieldChange('imagem_posicao', pos.id)}
+                    className={`flex flex-col items-start text-left p-2.5 rounded-xl border transition-all ${
+                      isSelected
+                        ? 'border-indigo-600 bg-white ring-2 ring-indigo-500/20 shadow-xs'
+                        : 'border-slate-200/80 bg-white/70 hover:bg-white hover:border-slate-300'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between w-full mb-0.5">
+                      <span className="text-xs font-bold text-slate-800">
+                        {pos.nome}
+                      </span>
+                      <span
+                        className={`text-[9px] font-bold px-1.5 py-0.5 rounded-md ${
+                          isSelected ? 'bg-indigo-100 text-indigo-700' : 'bg-slate-100 text-slate-500'
+                        }`}
+                      >
+                        {pos.badge}
+                      </span>
+                    </div>
+                    <span className="text-[10px] text-slate-500 line-clamp-2">
+                      {pos.desc}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 3. GERADOR COM IA PERSONALIZADA (Caso queira outra imagem ou estilo além dos presets) */}
+          <div className="pt-2 border-t border-sky-200/70 space-y-3">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-700 block">
+              Ou Gere Arte Personalizada com IA:
+            </span>
+
+            {/* Estilo Visual IA */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {VISUAL_IMAGE_STYLES.map((style) => {
+                const IconComp = style.icon;
+                const isSelected =
+                  (currentSlide.estilo_visual_imagem || 'desenho_anatomico') === style.id;
+                return (
+                  <button
+                    key={style.id}
+                    type="button"
+                    onClick={() => handleFieldChange('estilo_visual_imagem', style.id)}
+                    className={`flex flex-col items-start text-left p-2 rounded-xl border transition-all ${
+                      isSelected
+                        ? 'border-[#0284C7] bg-white ring-2 ring-[#0284C7]/20 shadow-xs'
+                        : 'border-slate-200/80 bg-white/70 hover:bg-white hover:border-slate-300'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between w-full mb-1">
+                      <IconComp
+                        className={`w-3.5 h-3.5 ${isSelected ? 'text-[#0284C7]' : 'text-slate-500'}`}
+                      />
+                      <span
+                        className={`text-[9px] font-bold px-1 py-0.5 rounded-md ${
                           isSelected
                             ? 'bg-sky-100 text-[#0284C7]'
                             : 'bg-slate-100 text-slate-500'
@@ -676,115 +906,130 @@ export default function SlideEditor({
                         {style.badge}
                       </span>
                     </div>
-                    <span className="text-xs font-bold text-slate-800 leading-tight">
+                    <span className="text-[11px] font-bold text-slate-800 leading-tight">
                       {style.nome}
-                    </span>
-                    <span className="text-[10px] text-slate-500 line-clamp-2 mt-0.5">
-                      {style.desc}
                     </span>
                   </button>
                 );
               })}
             </div>
-          </div>
 
-          {/* Campo de Descrição / Prompt e Botões */}
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <label className="text-[11px] font-bold text-slate-700">
-                Diretriz da Cena / Conceito do Post:
-              </label>
-              <button
-                type="button"
-                onClick={handleSuggestPrompt}
-                disabled={suggestingPrompt}
-                className="text-[11px] text-[#0284C7] hover:underline font-bold flex items-center gap-1 disabled:opacity-50"
-              >
-                {suggestingPrompt ? (
-                  <>
-                    <RefreshCw className="w-3 h-3 animate-spin" />
-                    <span>Lendo conteúdo do post...</span>
-                  </>
-                ) : (
-                  <>
-                    <Wand2 className="w-3 h-3" />
-                    <span>✨ Sugerir com IA (pelo conteúdo)</span>
-                  </>
-                )}
-              </button>
-            </div>
-
-            <div className="flex flex-col sm:flex-row gap-2">
-              <input
-                type="text"
-                value={currentSlide.imagem_prompt || ''}
-                onChange={(e) => handleFieldChange('imagem_prompt', e.target.value)}
-                placeholder={
-                  (currentSlide.estilo_visual_imagem === 'desenho_anatomico' &&
-                    'Ex: Ilustração anatômica em traço fino do coração com destaque na circulação coronária') ||
-                  (currentSlide.estilo_visual_imagem === 'figura_cientifica' &&
-                    'Ex: Visualização 3D diagnóstica luminosa de artérias coronárias em tomografia') ||
-                  (currentSlide.estilo_visual_imagem === 'esboco_minimalista' &&
-                    'Ex: Linha contínua minimalista de uma xícara de café conectada a um batimento cardíaco') ||
-                  'Ex: Fotografia editorial 35mm com luz natural de consultório moderno e acolhedor (ou clique em sugerir)'
-                }
-                className="w-full text-xs bg-white text-slate-900 px-3.5 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:border-[#0284C7] shadow-2xs"
-              />
-              <button
-                type="button"
-                onClick={handleGenerateImage}
-                disabled={generatingImg}
-                className="shrink-0 px-4 py-2.5 rounded-xl bg-gradient-to-r from-[#0284C7] via-[#0369A1] to-[#1E1B4B] hover:brightness-110 text-white text-xs font-bold transition-all shadow-xs flex items-center justify-center gap-1.5 disabled:opacity-50"
-              >
-                {generatingImg ? (
-                  <>
-                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                    <span>Gerando Arte...</span>
-                  </>
-                ) : (
-                  <>
-                    <Sparkles className="w-3.5 h-3.5" />
-                    <span>
-                      {currentSlide.estilo_visual_imagem === 'desenho_anatomico'
-                        ? 'Gerar Desenho'
-                        : currentSlide.estilo_visual_imagem === 'figura_cientifica'
-                        ? 'Gerar Figura 3D'
-                        : currentSlide.estilo_visual_imagem === 'esboco_minimalista'
-                        ? 'Gerar Esboço'
-                        : 'Gerar Fotografia'}
-                    </span>
-                  </>
-                )}
-              </button>
-            </div>
-          </div>
-
-          {/* Card de Visual Aplicado */}
-          {currentSlide.imagem_url && (
-            <div className="flex items-center gap-3 p-3 rounded-xl bg-white border border-slate-200 shadow-2xs">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={currentSlide.imagem_url}
-                alt="Preview do visual"
-                className="w-14 h-16 rounded-lg object-cover border border-slate-200 shadow-2xs shrink-0"
-                crossOrigin="anonymous"
-              />
-              <div className="space-y-1 min-w-0 flex-1">
-                <div className="flex items-center gap-2">
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
-                    {VISUAL_IMAGE_STYLES.find((s) => s.id === currentSlide.estilo_visual_imagem)?.nome ||
-                      'Fotografia Editorial'}
-                  </span>
-                  <span className="text-[11px] text-emerald-700 font-bold">
-                    ✓ Aplicado no slide (4:5)
-                  </span>
-                </div>
-                {currentSlide.imagem_prompt && (
-                  <p className="text-[11px] text-slate-500 truncate">
-                    &quot;{currentSlide.imagem_prompt}&quot;
-                  </p>
-                )}
+            {/* Prompt e Ação */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <label className="text-[11px] font-bold text-slate-700">
+                  Conceito do Post / Elemento Visual:
+                </label>
+                <button
+                  type="button"
+                  onClick={handleSuggestPrompt}
+                  disabled={suggestingPrompt}
+                  className="text-[11px] text-[#0284C7] hover:underline font-bold flex items-center gap-1 disabled:opacity-50"
+                >
+                  {suggestingPrompt ? (
+                    <>
+                      <RefreshCw className="w-3 h-3 animate-spin" />
+                      <span>Lendo conteúdo do post...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Wand2 className="w-3 h-3" />
+                      <span>✨ Sugerir com IA (pelo conteúdo)</span>
+                    </>
+                  )}
+                </button>
               </div>
+
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="text"
+                  value={currentSlide.imagem_prompt || ''}
+                  onChange={(e) => handleFieldChange('imagem_prompt', e.target.value)}
+                  placeholder="Ex: Ilustração anatômica em traço fino do coração com feixe muscular (ou clique em sugerir)"
+                  className="w-full text-xs bg-white text-slate-900 px-3.5 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:border-[#0284C7] shadow-2xs"
+                />
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={handleImageUpload}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="shrink-0 px-3 py-2.5 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-bold transition-all shadow-2xs flex items-center justify-center gap-1.5 cursor-pointer hover:border-slate-300"
+                  title="Fazer upload de imagem/foto do seu computador"
+                >
+                  <Upload className="w-3.5 h-3.5 text-slate-500" />
+                  <span>Upload Foto</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleGenerateImage}
+                  disabled={generatingImg}
+                  className="shrink-0 px-4 py-2.5 rounded-xl bg-gradient-to-r from-[#0284C7] via-[#0369A1] to-[#1E1B4B] hover:brightness-110 text-white text-xs font-bold transition-all shadow-xs flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                >
+                  {generatingImg ? (
+                    <>
+                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                      <span>Gerando Arte...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>Gerar Arte com IA</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* 4. CARD DE VISUAL ATIVO NO SLIDE */}
+          {(Boolean(currentSlide.ilustracao_vetorial) || Boolean(currentSlide.imagem_url)) && (
+            <div className="flex items-center justify-between gap-3 p-3 rounded-xl bg-white border border-slate-200 shadow-2xs">
+              <div className="flex items-center gap-3 min-w-0">
+                {currentSlide.imagem_url ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={currentSlide.imagem_url}
+                    alt="Preview do visual"
+                    className="w-14 h-16 rounded-lg object-cover border border-slate-200 shadow-2xs shrink-0"
+                    crossOrigin="anonymous"
+                  />
+                ) : (
+                  <div className="w-14 h-16 rounded-lg bg-indigo-50 border border-indigo-200 flex items-center justify-center shrink-0">
+                    <Activity className="w-6 h-6 text-indigo-600" />
+                  </div>
+                )}
+                <div className="space-y-1 min-w-0 flex-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
+                      {currentSlide.ilustracao_vetorial
+                        ? ANATOMICAL_VECTORS_CATALOG.find((v) => v.id === currentSlide.ilustracao_vetorial)?.nome || 'Vetor Anatômico'
+                        : VISUAL_IMAGE_STYLES.find((s) => s.id === currentSlide.estilo_visual_imagem)?.nome || 'Arte Visual'}
+                    </span>
+                    <span className="text-[11px] text-emerald-700 font-bold">
+                      ✓ Ativo no slide ({VISUAL_PLACEMENT_OPTIONS.find((p) => p.id === (currentSlide.imagem_posicao || 'center_hero'))?.nome || 'Centro em Destaque'})
+                    </span>
+                  </div>
+                  {currentSlide.imagem_prompt && (
+                    <p className="text-[11px] text-slate-500 truncate">
+                      &quot;{currentSlide.imagem_prompt}&quot;
+                    </p>
+                  )}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleRemoveVisual}
+                className="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-rose-600 hover:text-white hover:bg-rose-600 border border-rose-200 hover:border-rose-600 transition-all flex items-center gap-1 shrink-0 cursor-pointer"
+                title="Remover esta arte do slide"
+              >
+                <X className="w-3.5 h-3.5" />
+                <span>Remover</span>
+              </button>
             </div>
           )}
         </div>

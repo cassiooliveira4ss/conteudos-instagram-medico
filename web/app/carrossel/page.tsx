@@ -118,6 +118,72 @@ function CarouselStudioContent() {
     created_at: new Date().toISOString(),
   });
 
+function createDefaultSlides(tema: string, angulo?: string, persona?: DoctorPersona): SlideItem[] {
+  const layout = persona?.brandbook?.estilo_layout_favorito || 'clinical_contrast_cards';
+  const now = Date.now();
+  return [
+    {
+      id: `s1_${now}`,
+      numero: 1,
+      tipo: 'Capa',
+      titulo: tema || 'Título do Carrossel',
+      subtitulo: angulo || 'O que você precisa saber para proteger sua saúde hoje.',
+      dica_visual: 'Destaque visual minimalista e impactante',
+      estilo_design: layout,
+    },
+    {
+      id: `s2_${now}`,
+      numero: 2,
+      tipo: 'Conteúdo',
+      titulo: 'O Que a Ciência Revela',
+      texto: angulo || 'Muitas dúvidas surgem no consultório sobre este assunto. Vamos analisar com base em evidências clínicas.',
+      pontos: ['Evidência científica comprovada', 'Diferença entre mito e prática'],
+      dica_visual: 'Card de destaque suave',
+      estilo_design: layout,
+    },
+    {
+      id: `s3_${now}`,
+      numero: 3,
+      tipo: 'Mito vs Verdade',
+      titulo: 'Mito vs Verdade',
+      texto: 'Mito: "Basta seguir orientações genéricas da internet."\nVerdade: Cada caso clínico exige avaliação médica individualizada e criteriosa.',
+      pontos: ['Avaliação individualizada', 'Segurança clínica'],
+      dica_visual: 'Comparativo visual limpo',
+      estilo_design: 'ui_card_tradutor',
+    },
+    {
+      id: `s4_${now}`,
+      numero: 4,
+      tipo: 'Conteúdo',
+      titulo: 'Impacto no Organismo',
+      texto: 'Grandes diretrizes internacionais reforçam a importância de critérios claros antes de qualquer conduta.',
+      pontos: ['Indicação precisa', 'Acompanhamento preventivo contínuo'],
+      dica_visual: 'Card de dados clínicos',
+      estilo_design: layout,
+    },
+    {
+      id: `s5_${now}`,
+      numero: 5,
+      tipo: 'Dica Prática',
+      titulo: 'Como Agir com Segurança',
+      texto: '1. Mantenha seus exames em dia.\n2. Não tome decisões sem orientação especializada.\n3. Converse com seu médico de confiança.',
+      pontos: ['Check-up preventivo em dia', 'Ajuste personalizado'],
+      dica_visual: 'Checklist ilustrado',
+      estilo_design: layout,
+    },
+    {
+      id: `s6_${now}`,
+      numero: 6,
+      tipo: 'CTA Final',
+      titulo: 'Você já conhecia essa orientação?',
+      texto: 'Salve este post para consultar sempre que precisar e compartilhe com alguém especial!',
+      subtitulo: 'Compartilhe com quem precisa entender essa escolha com antecedência.',
+      dica_visual: 'Ícone de salvar e compartilhar',
+      estilo_design: 'editorial_stamp',
+    },
+  ];
+}
+
   useEffect(() => {
     async function loadInitial() {
       const p = await getDoctorPersona();
@@ -127,11 +193,53 @@ function CarouselStudioContent() {
         const posts = await getCarrossels();
         const found = posts.find((c) => c.id === paramId);
         if (found) {
-          setPost(found);
-          setThemeInput(found.tema);
-          setAngleInput(found.angulo || '');
-          setTotalSlidesInput(found.total_slides || found.slides.length);
+          const finalTema = found.tema || paramTema || 'Tema Clínico';
+          const finalAngulo = found.angulo || paramAngulo || '';
+          const validSlides =
+            found.slides && Array.isArray(found.slides) && found.slides.length > 0
+              ? found.slides
+              : createDefaultSlides(finalTema, finalAngulo, p);
+
+          const postWithSlides: CarouselPost = {
+            ...found,
+            tema: finalTema,
+            angulo: finalAngulo,
+            slides: validSlides,
+            total_slides: validSlides.length,
+            paleta: found.paleta || p.brandbook?.paleta || COLOR_PRESETS[0],
+          };
+          setPost(postWithSlides);
+          setThemeInput(finalTema);
+          setAngleInput(finalAngulo);
+          setTotalSlidesInput(validSlides.length);
+        } else if (paramTema) {
+          const validSlides = createDefaultSlides(paramTema, paramAngulo, p);
+          setPost((prev) => ({
+            ...prev,
+            id: paramId,
+            tema: paramTema,
+            angulo: paramAngulo || '',
+            slides: validSlides,
+            total_slides: validSlides.length,
+            paleta: p.brandbook?.paleta || prev.paleta,
+          }));
+          setThemeInput(paramTema);
+          setAngleInput(paramAngulo || '');
+          setTotalSlidesInput(validSlides.length);
         }
+      } else if (paramTema) {
+        const validSlides = createDefaultSlides(paramTema, paramAngulo, p);
+        setPost((prev) => ({
+          ...prev,
+          tema: paramTema,
+          angulo: paramAngulo || '',
+          slides: validSlides,
+          total_slides: validSlides.length,
+          paleta: p.brandbook?.paleta || prev.paleta,
+        }));
+        setThemeInput(paramTema);
+        setAngleInput(paramAngulo || '');
+        setTotalSlidesInput(validSlides.length);
       } else {
         // Inicializa o novo carrossel com o Design System / Brandbook extraído da persona ativa!
         const brandPalette = p.brandbook?.paleta;
@@ -145,7 +253,7 @@ function CarouselStudioContent() {
       }
     }
     loadInitial();
-  }, [paramId]);
+  }, [paramId, paramTema, paramAngulo]);
 
   // Roteirizar com IA (Gemini)
   const handleGenerateWithAi = async () => {

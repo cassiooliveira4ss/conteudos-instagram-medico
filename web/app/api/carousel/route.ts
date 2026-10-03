@@ -24,10 +24,16 @@ export async function POST(req: NextRequest) {
     const layoutFavorito = persona.brandbook?.estilo_layout_favorito || 'editorial_stamp';
 
     const prompt = buildCarouselPrompt(persona, themeTitle, themeAngle, numSlides);
-    const rawResult = await callGemini(prompt, customApiKey);
-    const jsonStr = cleanJsonText(rawResult);
+    let rawResult = '';
+    try {
+      rawResult = await callGemini(prompt, customApiKey);
+    } catch (geminiErr) {
+      console.warn('Falha na chamada do Gemini para carrossel, utilizando carrossel estruturado:', geminiErr);
+    }
+    const jsonStr = rawResult ? cleanJsonText(rawResult) : '';
 
     try {
+      if (!jsonStr) throw new Error('Resultado vazio da IA');
       const parsed = JSON.parse(jsonStr);
       const slides: SlideItem[] = (parsed.slides || []).map((s: Partial<SlideItem>, idx: number) => ({
         id: `slide_${idx + 1}_${Date.now()}`,

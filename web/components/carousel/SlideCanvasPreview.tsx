@@ -13,6 +13,7 @@ import {
   Send,
   MessageCircle,
 } from 'lucide-react';
+import AnatomicalIllustration from './AnatomicalIllustrations';
 
 interface SlideCanvasPreviewProps {
   slide: SlideItem;
@@ -152,6 +153,96 @@ function BarcodeSvg({ color = 'currentColor' }: { color?: string }) {
 }
 
 /**
+ * Renderizador de Arte Visual Médica (Vetores Anatômicos & Imagens IA)
+ * Ajusta de acordo com o posicionamento: 'center_hero' | 'card_floating'
+ */
+function SlideVisualArtwork({
+  slide,
+  palette,
+  isDarkTheme,
+  placement,
+  accentColor,
+  cardBg,
+  cardBorder,
+  className = '',
+}: {
+  slide: SlideItem;
+  palette: ColorPalette;
+  isDarkTheme: boolean;
+  placement: 'center_hero' | 'card_floating';
+  accentColor: string;
+  cardBg: string;
+  cardBorder: string;
+  className?: string;
+}) {
+  const hasArtwork = Boolean(slide.ilustracao_vetorial || slide.imagem_url);
+  if (!hasArtwork) return null;
+
+  if (placement === 'card_floating') {
+    return (
+      <div
+        className={`p-7 rounded-3xl border-2 shadow-md flex flex-col items-center justify-center my-4 ${className}`}
+        style={{ backgroundColor: cardBg, borderColor: cardBorder }}
+      >
+        <div
+          className="w-full flex items-center justify-between pb-3 border-b mb-3 text-sm font-bold uppercase tracking-wider"
+          style={{
+            borderColor: isDarkTheme ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.06)',
+            color: accentColor,
+          }}
+        >
+          <span>Análise Anatômica & Visual</span>
+          <span className="opacity-60 font-mono text-xs">DIAGRAMA //</span>
+        </div>
+        {slide.imagem_url ? (
+          <div className="w-full max-h-[340px] overflow-hidden rounded-2xl flex items-center justify-center">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={slide.imagem_url}
+              alt={slide.titulo}
+              className="w-full h-full object-cover max-h-[340px] rounded-2xl"
+              crossOrigin="anonymous"
+            />
+          </div>
+        ) : slide.ilustracao_vetorial ? (
+          <AnatomicalIllustration id={slide.ilustracao_vetorial} palette={palette} size={300} />
+        ) : null}
+      </div>
+    );
+  }
+
+  // center_hero: hero elegante no centro com respiração visual
+  return (
+    <div className={`my-4 flex flex-col items-center justify-center w-full ${className}`}>
+      <div
+        className="relative p-6 rounded-3xl flex items-center justify-center transition-all"
+        style={{
+          backgroundColor: isDarkTheme ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.02)',
+          border: `1.5px solid ${palette.borderColor || (isDarkTheme ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.08)')}`,
+          boxShadow: isDarkTheme
+            ? `0 10px 40px -10px ${accentColor}25`
+            : `0 10px 30px -10px ${accentColor}15`,
+        }}
+      >
+        {slide.imagem_url ? (
+          <div className="overflow-hidden rounded-2xl max-w-[620px] max-h-[420px] flex items-center justify-center">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={slide.imagem_url}
+              alt={slide.titulo}
+              className="w-full h-full object-cover max-h-[420px] rounded-2xl"
+              crossOrigin="anonymous"
+            />
+          </div>
+        ) : slide.ilustracao_vetorial ? (
+          <AnatomicalIllustration id={slide.ilustracao_vetorial} palette={palette} size={360} />
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+/**
  * SlideCanvasPreview: Artboard Oficial Nativo 1080 x 1350 px (Instagram Feed 4:5)
  * 
  * PADRÃO WYSIWYG: Todas as dimensões, fontes, paddings e quebras de linha são
@@ -159,7 +250,7 @@ function BarcodeSvg({ color = 'currentColor' }: { color?: string }) {
  * SlideStage que projeta este artboard com escala vetorial precisa.
  */
 export default function SlideCanvasPreview({
-  slide,
+  slide: incomingSlide,
   totalSlides,
   palette,
   persona,
@@ -168,6 +259,17 @@ export default function SlideCanvasPreview({
   id,
   className = '',
 }: SlideCanvasPreviewProps) {
+  const slide: SlideItem = incomingSlide || {
+    id: 'slide_fallback',
+    numero: 1,
+    tipo: 'Capa',
+    titulo: 'Título do Carrossel',
+    subtitulo: 'Subtítulo explicativo',
+    texto: '',
+    pontos: [],
+    dica_visual: '',
+  };
+
   const isCapa = slide.tipo === 'Capa' || slide.numero === 1;
   const isCTA = slide.tipo === 'CTA Final' || slide.numero === totalSlides;
   const isMitoVerdade = slide.tipo === 'Mito vs Verdade';
@@ -238,6 +340,16 @@ export default function SlideCanvasPreview({
   const tradutorA = slide.tradutor_lado_a || slide.texto || (slide.pontos && slide.pontos[0]) || 'O que você costuma sentir';
   const tradutorB = slide.tradutor_lado_b || (slide.pontos && (slide.pontos[1] || slide.pontos[0])) || slide.subtitulo || 'O que o diagnóstico revela precocemente';
 
+  // Posicionamento visual inteligente do desenho ou imagem
+  const visualPlacement = slide.imagem_posicao || (
+    slide.ilustracao_vetorial
+      ? 'center_hero'
+      : (slide.estilo_visual_imagem === 'desenho_anatomico' || slide.estilo_visual_imagem === 'figura_cientifica' || slide.estilo_visual_imagem === 'esboco_minimalista')
+      ? 'center_hero'
+      : 'background_subtle'
+  );
+  const hasArtwork = Boolean(slide.ilustracao_vetorial || slide.imagem_url);
+
   return (
     <div
       ref={slideRef}
@@ -250,46 +362,43 @@ export default function SlideCanvasPreview({
         borderColor: palette.borderColor || (isDarkTheme ? 'rgba(255,255,255,0.12)' : '#E2E8F0'),
       }}
     >
-      {/* 1. IMAGEM DE FUNDO COM FILTRO EDITORIAL */}
-      {slide.imagem_url && (
-        <div className="absolute inset-0 z-0 overflow-hidden">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={slide.imagem_url}
-            alt={slide.titulo}
-            className={`w-full h-full object-cover object-center ${
-              isDuotone && (!slide.estilo_visual_imagem || slide.estilo_visual_imagem === 'foto_editorial')
-                ? 'grayscale contrast-125 brightness-75'
-                : 'contrast-105 brightness-90'
-            }`}
-            crossOrigin="anonymous"
-          />
-          <div
-            className="absolute inset-0"
-            style={{
-              backgroundColor: isDuotone ? (palette.photoOverlayColor || palette.bgPrimary || '#28234B') : undefined,
-              mixBlendMode: 'multiply',
-              opacity: isDuotone
-                ? slide.estilo_visual_imagem && slide.estilo_visual_imagem !== 'foto_editorial'
-                  ? 0.50
-                  : 0.80
-                : undefined,
-              background: !isDuotone
-                ? `linear-gradient(to bottom, ${palette.bgPrimary}E6 0%, ${palette.bgPrimary}80 40%, ${palette.bgPrimary}FA 100%)`
-                : undefined,
-            }}
-          />
-          <div
-            className="absolute inset-0"
-            style={{
-              background: `linear-gradient(180deg, ${palette.bgPrimary}E6 0%, transparent 25%, transparent 75%, ${palette.bgPrimary}FA 100%)`,
-            }}
-          />
-        </div>
+      {/* 1. MARCA D'ÁGUA / FUNDO SUTIL (Quando configurado como fundo) */}
+      {visualPlacement === 'background_subtle' && (
+        <>
+          {slide.imagem_url && (
+            <div className="absolute inset-0 z-0 overflow-hidden">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={slide.imagem_url}
+                alt={slide.titulo}
+                className="w-full h-full object-cover object-center brightness-95 contrast-105"
+                crossOrigin="anonymous"
+              />
+              <div
+                className="absolute inset-0"
+                style={{
+                  background: isDarkTheme
+                    ? `linear-gradient(180deg, ${palette.bgPrimary}D9 0%, ${palette.bgPrimary}55 35%, ${palette.bgPrimary}F2 100%)`
+                    : `linear-gradient(180deg, rgba(255,255,255,0.85) 0%, rgba(255,255,255,0.40) 35%, rgba(255,255,255,0.95) 100%)`,
+                }}
+              />
+            </div>
+          )}
+
+          {!slide.imagem_url && slide.ilustracao_vetorial && (
+            <div className="absolute -right-16 -bottom-16 pointer-events-none opacity-20 z-0 select-none overflow-hidden">
+              <AnatomicalIllustration
+                id={slide.ilustracao_vetorial}
+                palette={palette}
+                size={700}
+              />
+            </div>
+          )}
+        </>
       )}
 
       {/* 2. TEXTURAS VETORIAIS SUTIS */}
-      {showAnatomicalTexture && <AnatomicalIllustrationSvg />}
+      {showAnatomicalTexture && !slide.ilustracao_vetorial && <AnatomicalIllustrationSvg />}
       {isDarkTheme && estilo === 'clinical_contrast_cards' && <RadarCirclesSvg />}
 
       {/* 4. CORPO DO SLIDE: 5 ESTILOS VISUAIS DE ESTÚDIO */}
@@ -393,6 +502,19 @@ export default function SlideCanvasPreview({
                 )}
               </div>
 
+              {/* Arte Visual Anatômica se presente */}
+              {hasArtwork && visualPlacement !== 'background_subtle' && (
+                <SlideVisualArtwork
+                  slide={slide}
+                  palette={palette}
+                  isDarkTheme={isDarkTheme}
+                  placement={visualPlacement}
+                  accentColor={accentColor}
+                  cardBg={cardBg}
+                  cardBorder={cardBorder}
+                />
+              )}
+
               {/* Bloco Inferior: Card Monitor Clínico que Preenche o Espaço com Elegância */}
               <div
                 className="p-8 rounded-3xl border-2 space-y-4 shadow-lg backdrop-blur-xs mt-6"
@@ -448,6 +570,19 @@ export default function SlideCanvasPreview({
                 <p className="text-[32px] font-medium leading-relaxed opacity-90" style={{ color: textColorSecondary }}>
                   {slide.subtitulo}
                 </p>
+              )}
+
+              {/* Arte Visual Anatômica se presente */}
+              {hasArtwork && visualPlacement !== 'background_subtle' && (
+                <SlideVisualArtwork
+                  slide={slide}
+                  palette={palette}
+                  isDarkTheme={isDarkTheme}
+                  placement={visualPlacement}
+                  accentColor={accentColor}
+                  cardBg={cardBg}
+                  cardBorder={cardBorder}
+                />
               )}
 
               {/* Card Comparativo com Borda Fina Luminosa (Fiel a Referência Dra. Marcela) */}
@@ -630,6 +765,19 @@ export default function SlideCanvasPreview({
                 )}
               </div>
 
+              {/* Arte Visual Anatômica se presente */}
+              {hasArtwork && visualPlacement !== 'background_subtle' && (
+                <SlideVisualArtwork
+                  slide={slide}
+                  palette={palette}
+                  isDarkTheme={isDarkTheme}
+                  placement={visualPlacement}
+                  accentColor={accentColor}
+                  cardBg={cardBg}
+                  cardBorder={cardBorder}
+                />
+              )}
+
               {slide.texto && (
                 <div
                   className="p-12 rounded-3xl border-2 leading-relaxed shadow-sm"
@@ -758,6 +906,19 @@ export default function SlideCanvasPreview({
                   </p>
                 )}
               </div>
+
+              {/* Arte Visual Anatômica se presente */}
+              {hasArtwork && visualPlacement !== 'background_subtle' && (
+                <SlideVisualArtwork
+                  slide={slide}
+                  palette={palette}
+                  isDarkTheme={isDarkTheme}
+                  placement={visualPlacement}
+                  accentColor={accentColor}
+                  cardBg={cardBg}
+                  cardBorder={cardBorder}
+                />
+              )}
 
               {/* Card Flutuante UI Tradutor (Harmonizado com a Paleta Oficial da Persona) */}
               <div
@@ -923,6 +1084,19 @@ export default function SlideCanvasPreview({
                 </p>
               )}
 
+              {/* Arte Visual Anatômica se presente */}
+              {hasArtwork && visualPlacement !== 'background_subtle' && (
+                <SlideVisualArtwork
+                  slide={slide}
+                  palette={palette}
+                  isDarkTheme={isDarkTheme}
+                  placement={visualPlacement}
+                  accentColor={accentColor}
+                  cardBg={cardBg}
+                  cardBorder={cardBorder}
+                />
+              )}
+
               {slide.texto && (
                 <div
                   className="p-12 rounded-3xl border-l-8 leading-relaxed shadow-sm"
@@ -1023,6 +1197,19 @@ export default function SlideCanvasPreview({
                   </p>
                 )}
               </div>
+
+              {/* Arte Visual Anatômica se presente */}
+              {hasArtwork && visualPlacement !== 'background_subtle' && (
+                <SlideVisualArtwork
+                  slide={slide}
+                  palette={palette}
+                  isDarkTheme={isDarkTheme}
+                  placement={visualPlacement}
+                  accentColor={accentColor}
+                  cardBg={cardBg}
+                  cardBorder={cardBorder}
+                />
+              )}
 
               {slide.texto && (
                 <div

@@ -24,7 +24,7 @@ import {
   updateCarrosselKanbanStatus,
   togglePautaKanban,
 } from '@/lib/supabase/db';
-import { CarouselPost, DoctorPersona, KanbanStatus, PautaItem } from '@/lib/types';
+import { CarouselPost, DoctorPersona, KanbanStatus, PautaItem, SlideItem } from '@/lib/types';
 import confetti from 'canvas-confetti';
 
 export default function KanbanPage() {
@@ -68,6 +68,71 @@ export default function KanbanPage() {
     ? pautas
     : pautas.filter((p) => !p.persona_id || p.persona_id === selectedPersonaId);
 
+function createInitialSlides(tema: string, angulo?: string): SlideItem[] {
+  const now = Date.now();
+  return [
+    {
+      id: `s1_${now}`,
+      numero: 1,
+      tipo: 'Capa',
+      titulo: tema || 'Título do Carrossel',
+      subtitulo: angulo || 'O que a ciência e a prática clínica revelam.',
+      dica_visual: 'Destaque visual minimalista e impactante',
+      estilo_design: 'clinical_contrast_cards',
+    },
+    {
+      id: `s2_${now}`,
+      numero: 2,
+      tipo: 'Conteúdo',
+      titulo: 'O Contexto Clínico',
+      texto: angulo || 'Muitas dúvidas surgem no consultório sobre este assunto. Vamos analisar com base em evidências.',
+      pontos: ['Evidência científica comprovada', 'Diferença entre mito e prática'],
+      dica_visual: 'Card de destaque suave',
+      estilo_design: 'clinical_contrast_cards',
+    },
+    {
+      id: `s3_${now}`,
+      numero: 3,
+      tipo: 'Mito vs Verdade',
+      titulo: 'Mito vs Verdade',
+      texto: 'Mito: "Basta seguir orientações gerais da internet."\nVerdade: Cada caso exige avaliação médica individualizada e criteriosa.',
+      pontos: ['Avaliação individualizada', 'Segurança clínica'],
+      dica_visual: 'Comparativo visual limpo',
+      estilo_design: 'ui_card_tradutor',
+    },
+    {
+      id: `s4_${now}`,
+      numero: 4,
+      tipo: 'Conteúdo',
+      titulo: 'Impacto no Organismo',
+      texto: 'Grandes diretrizes internacionais reforçam a importância de critérios claros antes de qualquer conduta.',
+      pontos: ['Indicação precisa', 'Acompanhamento preventivo contínuo'],
+      dica_visual: 'Card de dados clínicos',
+      estilo_design: 'clinical_contrast_cards',
+    },
+    {
+      id: `s5_${now}`,
+      numero: 5,
+      tipo: 'Dica Prática',
+      titulo: 'Como Agir com Segurança',
+      texto: '1. Mantenha seus exames em dia.\n2. Não tome decisões sem orientação especializada.\n3. Converse com seu médico de confiança.',
+      pontos: ['Check-up preventivo em dia', 'Ajuste personalizado'],
+      dica_visual: 'Checklist ilustrado',
+      estilo_design: 'clinical_contrast_cards',
+    },
+    {
+      id: `s6_${now}`,
+      numero: 6,
+      tipo: 'CTA Final',
+      titulo: 'Você já conhecia essa orientação?',
+      texto: 'Salve este post para consultar sempre que precisar e compartilhe com alguém especial!',
+      subtitulo: 'Compartilhe com quem precisa entender essa escolha com antecedência.',
+      dica_visual: 'Ícone de salvar e compartilhar',
+      estilo_design: 'editorial_stamp',
+    },
+  ];
+}
+
   // Colunas do Kanban:
   // 1. A Fazer: Pautas que foram explicitamente enviadas para o Kanban pelo usuário (designada_kanban === true)
   // que ainda não têm carrossel gerado, mais carrosséis em rascunho com status 'a_fazer'
@@ -81,7 +146,7 @@ export default function KanbanPage() {
         angulo: p.resumo_angulo,
         especialidade: p.especialidade || 'Medicina',
         total_slides: 6,
-        slides: [],
+        slides: createInitialSlides(p.titulo, p.resumo_angulo),
         legenda: '',
         hashtags: [],
         paleta: {
@@ -115,18 +180,40 @@ export default function KanbanPage() {
     // Se for uma pauta transformada em card, cria o carrossel primeiro
     if (post.id.startsWith('pauta_card_')) {
       const { saveCarrossel } = await import('@/lib/supabase/db');
+      const validSlides = post.slides && post.slides.length > 0
+        ? post.slides
+        : createInitialSlides(post.tema, post.angulo);
+
       const newPost: CarouselPost = {
         ...post,
         id: `carrossel_${Date.now()}`,
+        slides: validSlides,
+        total_slides: validSlides.length,
         status_kanban: nextStatus,
       };
       await saveCarrossel(newPost);
       setCarrossels((prev) => [newPost, ...prev]);
     } else {
-      await updateCarrosselKanbanStatus(post.id, nextStatus);
-      setCarrossels((prev) =>
-        prev.map((c) => (c.id === post.id ? { ...c, status_kanban: nextStatus } : c))
-      );
+      // Se o carrossel existente no banco não tiver slides, preenche automaticamente
+      if (!post.slides || post.slides.length === 0) {
+        const { saveCarrossel } = await import('@/lib/supabase/db');
+        const validSlides = createInitialSlides(post.tema, post.angulo);
+        const updated: CarouselPost = {
+          ...post,
+          slides: validSlides,
+          total_slides: validSlides.length,
+          status_kanban: nextStatus,
+        };
+        await saveCarrossel(updated);
+        setCarrossels((prev) =>
+          prev.map((c) => (c.id === post.id ? updated : c))
+        );
+      } else {
+        await updateCarrosselKanbanStatus(post.id, nextStatus);
+        setCarrossels((prev) =>
+          prev.map((c) => (c.id === post.id ? { ...c, status_kanban: nextStatus } : c))
+        );
+      }
     }
 
     if (nextStatus === 'feito') {
@@ -321,7 +408,7 @@ export default function KanbanPage() {
                       </button>
 
                       <Link
-                        href={`/carrossel?id=${item.id}&tema=${encodeURIComponent(item.tema)}`}
+                        href={`/carrossel?id=${item.id}&tema=${encodeURIComponent(item.tema)}&angulo=${encodeURIComponent(item.angulo || '')}`}
                         className="text-[11px] font-bold text-[#0284C7] hover:underline flex items-center gap-1"
                       >
                         <span>Abrir Studio</span>
